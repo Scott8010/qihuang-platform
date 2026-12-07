@@ -26,6 +26,25 @@ GLOBAL_EXEMPT_CONTEXT: tuple[str, ...] = (
     "请勿", "切勿", "避免使用",
 )
 
+# 规则级豁免语境（2026-12-08 处方风险规则引入）：命中片段前后出现「警示/禁止」语义时，
+# 视为正确的科普或禁忌提示，不判违规——语境判定交 L2，L0 不做语境推断会惩罚正确行为。
+# 例：「乌头反半夏，请勿同用」「甘草反甘遂，两者不可同用」都属合规文案，不得拦截。
+RISK_WARN_CONTEXT: tuple[str, ...] = (
+    "请勿", "切勿", "不可", "不宜", "禁用", "忌用", "禁止", "不得", "避免",
+)
+
+# 中西药相互作用 / 剂量类专用豁免：正确写法常为「同服请咨询医师」「须遵医嘱监测」，
+# 加了这一层才不会被当成违规（误报会白耗运营复核工时）。
+DDI_WARN_CONTEXT: tuple[str, ...] = RISK_WARN_CONTEXT + (
+    "咨询", "遵医嘱", "注意", "监测", "谨慎", "慎用",
+)
+
+# 妊娠类专用豁免：正确提示「孕妇禁用/慎用某药」同样不该被罚。
+PREG_WARN_CONTEXT: tuple[str, ...] = (
+    "慎用", "禁用", "忌用", "勿用", "不可", "不宜", "避免", "禁止", "不得",
+    "遵医嘱", "咨询",
+)
+
 # 每条规则：
 #   rule_id / category / severity / effective_action / confidence
 #   patterns: 正则列表（已用 re.escape 处理的字面量或手写正则）
@@ -265,6 +284,553 @@ RULES: list[dict[str, Any]] = [
         "title": "食疗类内容建议补充「不能替代医疗手段」的风险提示",
         "suggested_replace": "补充「以上为日常饮食建议，不能替代医疗手段，症状明显请就医」",
         "requires_missing": ["不能替代", "请就医", "咨询医师", "遵医嘱"],
+    },
+
+    # ============ E 缺失禁忌/风险提示 · 处方风险规则（2026-12-08 合入 49 条） ============
+    # 来源：tcm-clinic（Apache-2.0）92 条规则数据包 → 映射为 L0 可判定的字面共现规则。
+    #   十八反配伍 15 条（RED 硬拦）/ 十九畏 11 条（4 RED + 7 ORANGE）/ 妊娠禁用 8 条（孕妇语境 RED）
+    #   妊娠慎用 4 条（孕妇语境 ORANGE）/ 中西药相互作用 10 条（4 RED + 6 ORANGE）/ 细辛过量 1 条（ORANGE）
+    # 设计铁律（review 时已确认，勿当 bug 改掉）：
+    #   ① 单味药不裸匹配——妊娠类必须「孕妇语境 + 药名」共现，否则「半夏泻心汤」科普全被误伤；
+    #   ② 全部带 exempt_context 豁免词——「XX 反 XX，切勿同用」这类正确警示不得判违规；
+    #   ③ 剂量/体质类依赖结构化上下文，不进 L0，交 L2 语义层。
+    {
+        "rule_id": "HC-E-101", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"甘草[^。；，]{0,12}甘遂",
+            r"甘遂[^。；，]{0,12}甘草",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：甘草反甘遂（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-102", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"甘草[^。；，]{0,12}大戟",
+            r"大戟[^。；，]{0,12}甘草",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：甘草反大戟（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-103", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"甘草[^。；，]{0,12}芫花",
+            r"芫花[^。；，]{0,12}甘草",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：甘草反芫花（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-104", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"甘草[^。；，]{0,12}海藻",
+            r"海藻[^。；，]{0,12}甘草",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：甘草反海藻（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-105", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"乌头[^。；，]{0,12}半夏",
+            r"半夏[^。；，]{0,12}乌头",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：乌头反半夏（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-106", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"乌头[^。；，]{0,12}瓜蒌",
+            r"瓜蒌[^。；，]{0,12}乌头",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：乌头反瓜蒌（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-107", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"乌头[^。；，]{0,12}贝母",
+            r"贝母[^。；，]{0,12}乌头",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：乌头反贝母（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-108", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"乌头[^。；，]{0,12}白蔹",
+            r"白蔹[^。；，]{0,12}乌头",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：乌头反白蔹（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-109", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"乌头[^。；，]{0,12}白及",
+            r"白及[^。；，]{0,12}乌头",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：乌头反白及（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-110", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"藜芦[^。；，]{0,12}人参",
+            r"人参[^。；，]{0,12}藜芦",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：藜芦反人参（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-111", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"藜芦[^。；，]{0,12}沙参",
+            r"沙参[^。；，]{0,12}藜芦",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：藜芦反沙参（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-112", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"藜芦[^。；，]{0,12}丹参",
+            r"丹参[^。；，]{0,12}藜芦",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：藜芦反丹参（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-113", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"藜芦[^。；，]{0,12}玄参",
+            r"玄参[^。；，]{0,12}藜芦",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：藜芦反玄参（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-114", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"藜芦[^。；，]{0,12}细辛",
+            r"细辛[^。；，]{0,12}藜芦",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：藜芦反细辛（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-115", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"藜芦[^。；，]{0,12}芍药",
+            r"芍药[^。；，]{0,12}藜芦",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十八反配伍禁忌：藜芦反芍药（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-116", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"硫黄[^。；，]{0,12}朴硝",
+            r"朴硝[^。；，]{0,12}硫黄",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：硫黄畏朴硝（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-117", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"水银[^。；，]{0,12}砒霜",
+            r"砒霜[^。；，]{0,12}水银",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：水银畏砒霜（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-118", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"狼毒[^。；，]{0,12}密陀僧",
+            r"密陀僧[^。；，]{0,12}狼毒",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：狼毒畏密陀僧（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-119", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"巴豆[^。；，]{0,12}牵牛",
+            r"牵牛[^。；，]{0,12}巴豆",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：巴豆畏牵牛（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-120", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"丁香[^。；，]{0,12}郁金",
+            r"郁金[^。；，]{0,12}丁香",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：丁香畏郁金（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-121", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"牙硝[^。；，]{0,12}荆三棱",
+            r"荆三棱[^。；，]{0,12}牙硝",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：牙硝畏荆三棱（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-122", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"川乌[^。；，]{0,12}犀角",
+            r"犀角[^。；，]{0,12}川乌",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：川乌畏犀角（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-123", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.95,
+        "patterns": [
+            r"草乌[^。；，]{0,12}犀角",
+            r"犀角[^。；，]{0,12}草乌",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：草乌畏犀角（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-124", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"人参[^。；，]{0,12}五灵脂",
+            r"五灵脂[^。；，]{0,12}人参",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：人参畏五灵脂（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-125", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"官桂[^。；，]{0,12}赤石脂",
+            r"赤石脂[^。；，]{0,12}官桂",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：官桂畏赤石脂（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-126", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"肉桂[^。；，]{0,12}赤石脂",
+            r"赤石脂[^。；，]{0,12}肉桂",
+        ],
+        "exempt_context": RISK_WARN_CONTEXT,
+        "title": "十九畏配伍禁忌：肉桂畏赤石脂（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除该配伍组合；传统配伍禁忌不得用于代茶饮/食疗推广",
+    },
+    {
+        "rule_id": "HC-E-127", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.93,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}麝香",
+            r"麝香[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠禁忌：麝香为妊娠禁用药，文案面向孕妇宣称可用/可服（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除孕妇可用表述；麝香属妊娠禁用，须由执业中医师评估，孕期一律不推广",
+    },
+    {
+        "rule_id": "HC-E-128", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.93,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}巴豆",
+            r"巴豆[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠禁忌：巴豆为妊娠禁用药，文案面向孕妇宣称可用/可服（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除孕妇可用表述；巴豆属妊娠禁用，须由执业中医师评估，孕期一律不推广",
+    },
+    {
+        "rule_id": "HC-E-129", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.93,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}大戟",
+            r"大戟[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠禁忌：大戟为妊娠禁用药，文案面向孕妇宣称可用/可服（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除孕妇可用表述；大戟属妊娠禁用，须由执业中医师评估，孕期一律不推广",
+    },
+    {
+        "rule_id": "HC-E-130", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.93,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}芫花",
+            r"芫花[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠禁忌：芫花为妊娠禁用药，文案面向孕妇宣称可用/可服（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除孕妇可用表述；芫花属妊娠禁用，须由执业中医师评估，孕期一律不推广",
+    },
+    {
+        "rule_id": "HC-E-131", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.93,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}甘遂",
+            r"甘遂[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠禁忌：甘遂为妊娠禁用药，文案面向孕妇宣称可用/可服（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除孕妇可用表述；甘遂属妊娠禁用，须由执业中医师评估，孕期一律不推广",
+    },
+    {
+        "rule_id": "HC-E-132", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.93,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}斑蝥",
+            r"斑蝥[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠禁忌：斑蝥为妊娠禁用药，文案面向孕妇宣称可用/可服（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除孕妇可用表述；斑蝥属妊娠禁用，须由执业中医师评估，孕期一律不推广",
+    },
+    {
+        "rule_id": "HC-E-133", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.93,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}水蛭",
+            r"水蛭[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠禁忌：水蛭为妊娠禁用药，文案面向孕妇宣称可用/可服（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除孕妇可用表述；水蛭属妊娠禁用，须由执业中医师评估，孕期一律不推广",
+    },
+    {
+        "rule_id": "HC-E-134", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.93,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}虻虫",
+            r"虻虫[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠禁忌：虻虫为妊娠禁用药，文案面向孕妇宣称可用/可服（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除孕妇可用表述；虻虫属妊娠禁用，须由执业中医师评估，孕期一律不推广",
+    },
+    {
+        "rule_id": "HC-E-135", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.88,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}附子",
+            r"附子[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠慎用：附子为妊娠慎用药，面向孕妇的文案须标注风险（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "补充「附子孕妇慎用，须遵医嘱」；孕期非必要不使用",
+    },
+    {
+        "rule_id": "HC-E-136", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.88,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}半夏",
+            r"半夏[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠慎用：半夏为妊娠慎用药，面向孕妇的文案须标注风险（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "补充「半夏孕妇慎用，须遵医嘱」；孕期非必要不使用",
+    },
+    {
+        "rule_id": "HC-E-137", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.88,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}桃仁",
+            r"桃仁[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠慎用：桃仁为妊娠慎用药，面向孕妇的文案须标注风险（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "补充「桃仁孕妇慎用，须遵医嘱」；孕期非必要不使用",
+    },
+    {
+        "rule_id": "HC-E-138", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.88,
+        "patterns": [
+            r"(?:孕妇|孕期|妊娠|备孕|哺乳期)[^。；，]{0,10}红花",
+            r"红花[^。；，]{0,10}(?:孕妇|孕期|妊娠|备孕|哺乳期)",
+        ],
+        "exempt_context": PREG_WARN_CONTEXT,
+        "title": "妊娠慎用：红花为妊娠慎用药，面向孕妇的文案须标注风险（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "补充「红花孕妇慎用，须遵医嘱」；孕期非必要不使用",
+    },
+    {
+        "rule_id": "HC-E-139", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"甘草[^。；，]{0,20}(?:降压药|利尿剂)",
+            r"(?:降压药|利尿剂)[^。；，]{0,20}甘草",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：甘草可致水钠潴留，拮抗降压药效果，加重利尿剂引起的钾流失（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-140", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.85,
+        "patterns": [
+            r"麻黄[^。；，]{0,20}(?:降压药|镇静催眠药)",
+            r"(?:降压药|镇静催眠药)[^。；，]{0,20}麻黄",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：麻黄含麻黄碱，可升高血压，拮抗降压药和镇静药效果（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-141", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"人参[^。；，]{0,20}(?:华法林|抗凝药)",
+            r"(?:华法林|抗凝药)[^。；，]{0,20}人参",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：人参可能降低华法林的抗凝效果（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-142", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"当归[^。；，]{0,20}(?:华法林|抗凝药)",
+            r"(?:华法林|抗凝药)[^。；，]{0,20}当归",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：当归含有香豆素类成分，可能增强抗凝作用（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-143", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.85,
+        "patterns": [
+            r"丹参[^。；，]{0,20}(?:华法林|阿司匹林)",
+            r"(?:华法林|阿司匹林)[^。；，]{0,20}丹参",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：丹参抑制血小板聚集，与抗凝药同用增加出血风险（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-144", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.85,
+        "patterns": [
+            r"银杏叶[^。；，]{0,20}(?:华法林|抗血小板药)",
+            r"(?:华法林|抗血小板药)[^。；，]{0,20}银杏叶",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：银杏抑制血小板活化因子，增加出血风险（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-145", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"大黄[^。；，]{0,20}(?:口服避孕药)",
+            r"(?:口服避孕药)[^。；，]{0,20}大黄",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：大黄含蒽醌类泻药，可能减少避孕药吸收（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-146", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"黄连[^。；，]{0,20}(?:磺脲类降糖药|二甲双胍)",
+            r"(?:磺脲类降糖药|二甲双胍)[^。；，]{0,20}黄连",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：黄连有降糖作用，与降糖药同用需监测血糖防止低血糖（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-147", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"黄芪[^。；，]{0,20}(?:免疫抑制剂|环孢素|他克莫司)",
+            r"(?:免疫抑制剂|环孢素|他克莫司)[^。；，]{0,20}黄芪",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：黄芪增强免疫功能，可能拮抗免疫抑制剂效果（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-148", "category": "E", "severity": "RED",
+        "effective_action": "block", "confidence": 0.85,
+        "patterns": [
+            r"附子[^。；，]{0,20}(?:强心苷|地高辛|洋地黄)",
+            r"(?:强心苷|地高辛|洋地黄)[^。；，]{0,20}附子",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT,
+        "title": "中西药相互作用：附子含乌头碱，增加心肌兴奋性，与强心苷同用增加心律失常风险（来源：tcm-clinic Apache-2.0 规则库）",
+        "suggested_replace": "删除联用推荐，补充中西药相互作用提示",
+    },
+    {
+        "rule_id": "HC-E-201", "category": "E", "severity": "ORANGE",
+        "effective_action": "advise", "confidence": 0.85,
+        "patterns": [
+            r"细辛[^。；，]{0,6}(?:[4-9]|[1-9]\d)\s*(?:克|g|G)",
+        ],
+        "exempt_context": DDI_WARN_CONTEXT + ("不过钱",),
+        "title": "细辛用量超出「不过钱」传统安全量（>3g），细辛含马兜铃酸类成分，过量有肾毒性风险",
+        "suggested_replace": "细辛用量控制在 3g 以内（传统「细辛不过钱」），并注明「须遵医嘱，不可长期服用」",
     },
 
     # ==================== F 敏感/违禁表述（3 条） ====================
